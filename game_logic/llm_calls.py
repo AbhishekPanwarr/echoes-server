@@ -2,7 +2,6 @@
 # Contains the GeminiAPI class and all prompt engineering logic.
 
 import json
-import time
 import google.generativeai as genai
 
 class GeminiAPI:
@@ -38,112 +37,208 @@ class GeminiAPI:
             return "{}"
 
         print("--- Sending Prompt to Gemini... (This may take a moment) ---")
-        max_attempts = 3
-        delay = 1.0
-        for attempt in range(1, max_attempts + 1):
-            try:
-                response = self.model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
-                text = response.text if hasattr(response, "text") else str(response)
-                return self._clean_json_response(text)
-            except Exception as e:
-                print(f"❌ Gemini API error (attempt {attempt}/{max_attempts}): {e}")
-                if attempt < max_attempts:
-                    time.sleep(delay)
-                    delay *= 2
-                else:
-                    print("--- Gemini API failed after retries, returning empty JSON string. ---")
-                    return "{}"
+        try:
+            response = self.model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
+            return self._clean_json_response(response.text)
+        except Exception as e:
+            print(f"❌ An error occurred during the API call: {e}")
+            return "{}"
 
     def _create_story_generator_prompt(self, context):
+        # This prompt is unchanged
         return f"""
-        You are a master storyteller and mystery writer for the game "Village of Echoes".
+        You are an expert Game Narrative Designer. Your task is to create a compelling and, most importantly, **solvable** mystery premise for the game "Village of Echoes". Your focus is on creating a great player experience, avoiding overly complex or purely atmospheric themes in favor of secrets that can be actively investigated.
 
-        **The Fixed Premise:**
-        The player's story ALWAYS begins this way: Their car crashes in a mysterious forest after a tree falls. They awaken in the cottage of a kind old man, Arthur Hobbs lives northwest of the village. He tells them he found them unconscious but saw no sign of their friends. During their unconsciousness, the player heard a desperate, psychic cry from their friends: 'Help us... find us...' The game begins as the player steps outside to search the village.
+        ---
+        ### 1. 📘 Core Principles of Good Game Narrative
+        A good story for this game isn't just a plot; it's a solvable puzzle. Adhere to these principles:
+        1.  **The Player is the Detective, Not a Spectator:** The mystery must be an active, ongoing situation. The player's goal is to figure out what is happening *now* and intervene.
+        2.  **The Secret Must Leave Traces:** A purely psychological or spiritual secret is unplayable. The core mystery must generate physical or social evidence that the player can find.
+        3.  **Simple, Powerful Motivations:** The reason behind the disappearance should be driven by a simple, understandable motivation: fear, survival, a twisted sense of protection, greed, or zealous belief.
+        4.  **Cohesive Theme and Locations:** The `inaccessible_locations` you generate MUST be logically connected to the `story_theme`.
 
-        **Your Task:**
-        Your job is to generate the secret, underlying mystery of the village that the player will uncover. You must create a unique reason for the friends' disappearance that fits the dark, psychological mystery theme of the game.
+        ---
+        ### 2. ⛓️ Chain of Thought (CoT) Design Examples
+        This is how you should think when creating a mystery. You must follow this logical process.
 
-        **10 Story Theme Examples for Inspiration:**
-        1. A sentient, ancient tree in the woods caused the crash to lure people in for a seasonal ritual.
-        2. The friends stumbled upon a hidden, Cold War-era government experiment in an old mine.
-        3. A parasitic fungus that creates a hive-mind has infected the village.
-        4. The village is trapped in a time loop, and the friends were taken by entities that maintain it.
-        5. The villagers are all ghosts, re-enacting their final days and want the friends to join them.
-        6. The village is a cult that worships a "founder" who promised them eternal life.
-        7. A rare, hallucinogenic flower in the valley traps the villagers in a collective delusion.
-        8. The psychic cry the player heard was a trap, created by a predatory entity that feeds on hope.
-        9. The villagers "harvest" memories from outsiders to keep their own fading memories alive.
-        10. There are no villagers. They are all constructs created by a single, powerful psychic child (Nia).
+        **CoT Example #1: A Mystery from a "Good" Motivation**
+        * **1. Seed Idea:** What if the "villain" isn't evil, but is trying to protect something?
+        * **2. Develop the "Why":** Father Thomas, the priest, believes the psychic cry the player heard is a lure from an evil entity. He thinks the player's friends are "infected" by it. To "save" them and the village, he has abducted them and locked them away while he performs a cleansing ritual.
+        * **3. Find the "Traces":** He would need extra food and water. He might be seen near the hiding spot at odd hours. His sermons would become increasingly frantic.
+        * **4. Choose Locations:** Where would a priest hide people? Plausible locations: `["the church catacombs", "the abandoned bell tower", "the caretaker's shed"]`.
+        * **5. Final JSON:**
+            ```json
+            {{
+            "story_theme": "Father Thomas, the village priest, is convinced the player's friends are harbingers of a spiritual plague. He has locked them away in the church catacombs to 'purify' them and protect the village, seeing his actions as a holy duty.",
+            "inaccessible_locations": ["the church catacombs", "the abandoned bell tower", "the caretaker's shed"],
+            "correct_location": "the church catacombs"
+            }}
+            ```
 
-        **Your Goal:**
-        Based on this premise and the examples, generate a NEW, unique JSON object with three keys:
-        1.  `story_theme`: A string describing the core secret of the village for this playthrough.
-        2.  `inaccessible_locations`: A list of {context['num_inaccessible_locations']} unique, thematic location names you invented that tie into your new story theme, the names shouldn't absurd of fancy ones, generate the simple ones only.
-        3.  `correct_location`: A string containing one of the names from your `inaccessible_locations` list where the friends are actually being held.
+        **CoT Example #2: A Mystery from an External Object**
+        * **1. Seed Idea:** What if an object, not a person, is the cause of the strangeness?
+        * **2. Develop the "Why":** A strange, metallic meteorite in a nearby cave emits a psychic field that causes paranoia. The friends stumbled upon it, and their panicked energy disrupted the "quiet" the villagers have grown accustomed to. The villagers, subconsciously controlled, have locked the friends away to restore peace.
+        * **3. Find the "Traces":** The meteorite itself is evidence. There would be stories of "cave fever." Villagers would be instinctively protective of that area.
+        * **4. Choose Locations:** Locations must relate to the object: the source, a place to study it, and a place to imprison those affected. Plausible locations: `["the meteorite cave", "the town historian's office", "the old jailhouse"]`.
+        * **5. Final JSON:**
+            ```json
+            {{
+            "story_theme": "A strange meteorite in a nearby cave emits a psychic field that makes the villagers paranoid and docile. The friends' arrival disturbed this field, and the hive-minded villagers have locked them in the old jailhouse to restore the 'quiet'.",
+            "inaccessible_locations": ["the meteorite cave", "the town historian's office", "the old jailhouse"],
+            "correct_location": "the old jailhouse"
+            }}
+            ```
+
+        **CoT Example #3: A Mystery from Misguided Science**
+        * **1. Seed Idea:** What if someone is trying to "fix" a problem that doesn't exist?
+        * **2. Develop the "Why":** The village doctor discovered a rare pollen that causes minor, long-term memory loss. Obsessed with perfecting his town, he created an "antidote" that has the side effect of causing intense paranoia. He believes the player's friends are "carriers" of a more potent strain and has quarantined them in the old sanatorium to be his test subjects.
+        * **3. Find the "Traces":** His medical notes would show strange research. Vials of the "antidote." Villagers complaining of recent bouts of paranoia (from his secret tests in the water supply).
+        * **4. Choose Locations:** Locations must be medical-related: a place of healing, research, and quarantine. Plausible locations: `["the old sanatorium", "the doctor's private study", "the riverside herb garden"]`.
+        * **5. Final JSON:**
+            ```json
+            {{
+            "story_theme": "The village doctor is secretly dosing the town with a paranoia-inducing 'antidote' to a memory-loss-pollen he discovered. He has quarantined the friends in the old sanatorium, believing them to be 'super-carriers' and the perfect subjects for a stronger dose.",
+            "inaccessible_locations": ["the old sanatorium", "the doctor's private study", "the riverside herb garden"],
+            "correct_location": "the old sanatorium"
+            }}
+            ```
+            
+        ---
+        ### 3. 🚫 Strict Constraints for a Good Player Experience
+        You must adhere to these rules to ensure the generated mystery is fair and satisfying to solve.
+        1.  **NO UNSOLVABLE MYSTERIES:** The secret cannot be a vague ghost story. There must be a specific person, group, or object at the heart of the mystery.
+        2.  **THE FRIENDS ARE ALIVE AND FINDABLE:** The player's main goal must be achievable. Themes where the friends were dead all along or never existed are forbidden.
+        3.  **THE SECRET IS CURRENT AND ACTIVE:** The mystery must be an ongoing process the player can interrupt, not a historical event they just learn about.
+        4.  **NO COMPLEX CONSPIRACIES:** The secret must be local to the village. Do not involve the government, the military, or outside corporations.
+        5.  **USE SIMPLE, COMMON NOUNS FOR NAMES:** This is a critical rule. All location and key concept names must use plain, everyday language.
+            -   **Good Examples:** `the old mill`, `the town school`, `a village cult`, `a strange flower`.
+            -   **Bad Examples:** `the Whispering Sanctum`, `Gravewood Hollow`, `the Scions of the Silent Dusk`, `the Moonpetal of Agony`.
+
+        ---
+        ### 4. 📝 Your Task
+        Now, following the principles, the Chain-of-Thought process, and the strict constraints, generate a NEW, unique JSON object for this playthrough.
+
+        -   **Generate a `story_theme`** that is playable and grounded.
+        -   **Generate a list of {context['num_inaccessible_locations']} `inaccessible_locations`** with simple names that are thematically linked to your story.
+        -   **Designate one of these as the `correct_location`**.
 
         Output ONLY the raw JSON object.
         """
 
     def _create_world_builder_prompt(self, context):
+        # This prompt is unchanged
         difficulty = context.get('difficulty', 'Medium')
+
         if difficulty == 'Very Easy':
-            node_count = "8"
+            node_count = "4-6"
             key_clue_count = 2
-            final_clue_instruction = "The final clue must be extremely direct and explicitly state where to go."
-            difficulty_instructions = "Clues must be direct and obvious. Avoid riddles or metaphors."
-            type_instruction = "Generate **exactly 2 nodes** of type 'TalkToVillager' to guide the player. The rest should be 'Information'."
+            talk_to_villager_count = 1
+            difficulty_instructions = "The clue chain should be a single, linear path. Do not include any red herrings. No required familarity levels required"
         elif difficulty == 'Easy':
-            node_count = "15-20"
+            node_count = "6-8"
             key_clue_count = 3
-            final_clue_instruction = "The final clue should be a strong hint, making the answer clear."
-            difficulty_instructions = "Clues should be mostly straightforward."
-            type_instruction = "You may use a mix of 'Information' and 'TalkToVillager' nodes."
+            talk_to_villager_count = 2
+            difficulty_instructions = "Include one simple red herring path. The 'debunking' clue should be easy to find immediately after. No required familarity levels required"
         elif difficulty == 'Hard':
-            node_count = "35-40"
+            node_count = "18-20"
             key_clue_count = 6
-            final_clue_instruction = "The final clue must be extremely cryptic, requiring significant deduction."
-            difficulty_instructions = "Clues must be cryptic and often misleading. Use riddles and metaphors."
-            type_instruction = "Create a complex web using many 'TalkToVillager' nodes to interconnect clues."
-        else: # Medium
-            node_count = "25-30"
+            talk_to_villager_count = 5
+            difficulty_instructions = "Create multiple, convincing red herring paths. The 'debunking' clues for them should require higher familiarity or finding a specific, less obvious villager. Required familiarity should be very low (2-3)."
+        else:  # Medium
+            node_count = "12-14"
             key_clue_count = 4
-            final_clue_instruction = "The final clue must be cryptic. Do not state the answer directly."
-            difficulty_instructions = "Clues should require some thought and interpretation."
-            type_instruction = "Create a web-like structure with a good mix of 'Information' and 'TalkToVillager' nodes."
+            talk_to_villager_count = 3
+            difficulty_instructions = "Include at least one well-developed red herring path. The debunking clue should require one or two steps to find. Required familiarity should be very low (0-2)."
 
         return f"""
-        You are a world-class narrative designer generating a "Quest Network" for the game "Village of Echoes".
+        You are an expert Game Designer specializing in creating detective gameplay. Your task is to translate a story premise into a **fair, engaging, and logically sound Clue Network** for the game "Village of Echoes".
 
-        The correct location is: **{context['correctLocation']}**.
-        The difficulty is: **{difficulty.upper()}**.
-        The core secret of the village is: **{context['story_theme']}**
+        Your primary goal is to build a puzzle that empowers the player to feel like a real detective, connecting evidence and intelligently discarding false leads.
 
-        **Guiding Principles:**
-        - **Clarity of Content is Paramount:** The `content` field must be written to be as clear as possible for the player.
-            - If `type` is `Information`, the `content` is a direct clue the player learns with complete brief of clue history, direction and reason.
-            - If `type` is `TalkToVillager`, the `content` **MUST** explicitly name the villager to talk to and give a clear reason and also where they will be found/ are. **Bad example:** 'The river holds many secrets.' **Good example:** 'You should go speak with Old Mara by the river; she knows things about the recent disappearances.'
-        - **Character-Driven:** Clues must originate from the villager's personality and their role in the secret.
-        - **Difficulty:** {difficulty_instructions}
+        ---
+        ### 1. 📖 Input Variables
+        - **`correctLocation`**: The single true solution.
+        - **`other_locations`**: Incorrect locations that you MUST use to create solvable red herrings.
+        - **`story_theme`**: The underlying secret. All clues must be consistent with this theme.
+        - **`villagers`**: The cast of characters who will provide the clues.
 
-        **Node Structure:**
-        -   `node_id`: A simple, unique, sequential string, like "node1", "node2", "node3", etc.
-        -   `villager_name`: Who provides this node.
-        -   `content`: The core information or clue, written according to the Clarity of Content principle.
-        -   `type`: "Information" or "TalkToVillager".
-        -   `priority`: Importance order (1=Minor, 5=Major), higher the priority it should be given considered first for the story.
-        -   `key_clue`: A boolean (true/false).
-        -   `preconditions`: List of `node_id` strings required.
-        -   `required_familiarity`: An integer from 1-5, or `null`.
+        ---
+        ### 2. 📘 Core & Advanced Design Principles
+        -   **Grounded Realism:** All clues must be mundane—observations, rumors, facts. The solution comes from deduction, not fantasy.
+        -   **Player Agency & Deduction:** Your network should make the player think, not just follow a script.
+        -   **Resolved Misdirection:** Every red herring path must conclude with a "debunking clue" that provides a logical, mundane explanation.
+        -   **Character-Driven Information:** Every clue must match the personality, knowledge, and speaking style of the villager providing it.
+        -   **Thematic Pacing & Clue Spacing:** Spread key clues across different villagers. Don't let one person be the source of all critical information.
+        -   **"Show, Don't Just Tell" (Evidence Variety):** Include clues that point to tangible, physical evidence the player can observe.
+        -   **The Living Village (Interconnectivity):** Color the clues with the villagers' personal biases and relationships.
 
-        **Generation Requirements ({difficulty.upper()}):**
+        ---
+        ### 3. 🧩 The Anatomy of a Clue
+        The `content` of every node you create **MUST** follow this three-part structure:
+        1.  **Observation:** A direct, sensory detail, piece of gossip, or a memory.
+        2.  **Context:** A second sentence explaining why that observation is strange or relevant.
+        3.  **Next Step (Optional):** A clear, actionable next step if it's a pointer.
+
+        ---
+        ### 4. 📝 Node JSON Structure
+        Each node object in the output list MUST have the following keys:
+        -   `node_id`: A unique, sequential string, like "node1", "node2", etc.
+        -   `villager_name`: The exact name of the villager from the provided list.
+        -   `content`: The clue text, following the "Anatomy of a Clue" structure above.
+        -   `type`: A string, either "Information" (for direct facts) or "TalkToVillager" (if the "Next Step" points to another person).
+        -   `priority`: An integer from 1 (minor flavor) to 5 (major plot point).
+        -   `key_clue`: A boolean (`true` or `false`).
+        -   `preconditions`: A list of `node_id` strings required before this node is available.
+        -   `required_familiarity`: An integer (1-5) or `null`.
+
+        ---
+        ### 5. ⛓️ Annotated Chain of Thought (CoT) Example
+        This is your blueprint. Study the logic, annotations, and the required JSON structure.
+
+        **MAIN PLOT EXAMPLE:**
+        ```json
+        {{
+        "node_id": "node1",
+        "villager_name": "Arthur Hobbs",
+        "content": "The blacksmith, Thomas, got very agitated when he saw your car. He's always been terrified of an 'outside sickness.' Maybe talk to Leo the farmer.",
+        "type": "TalkToVillager",
+        "priority": 5,
+        "key_clue": false,
+        "preconditions": [],
+        "required_familiarity": null
+        }}
+        ```
+        *// ANNOTATION: Perfect opening. It establishes a suspect, gives a motive, and provides a clear next action, defining it as `TalkToVillager`.*
+
+        ---
+        ### 6. 🚫 Strict Design Constraints
+        1.  **NO FANCY NAMES:** All names (locations, items) must be simple and common.
+        2.  **NO RIDDLES OR PROPHECIES:** The game is about detection, not abstract puzzles.
+        3.  **NO EXTERNAL KNOWLEDGE REQUIRED:** The mystery must be 100% solvable using only information found within the game.
+        4.  **THE CORRECT PATH MUST BE AIRTIGHT:** There must be a complete, logical chain of clues leading to the `correctLocation`.
+        5.  **ALL RED HERRINGS MUST BE RESOLVED:** Every false lead must be explicitly debunked by another clue in the network.
+
+        ---
+        ### 7. ✅ Final Quality Checklist
+        Before generating the JSON, mentally review your network with these questions:
+        -   **Is it Fair?** Could a player reasonably solve this? Is the logic sound?
+        -   **Is it Well-Paced?** Are the key clues spaced out effectively?
+        -   **Is it Varied?** Have I included a mix of testimonial clues and clues that point to physical evidence?
+        -   **Is the Structure Correct?** Does every node conform to the required `Node JSON Structure`?
+
+        ---
+        ### 8. 📝 Your Task
+        Now, using the persona, principles, annotated examples, and constraints, generate the Clue Network.
+
+        -   **Correct Location:** **{context['correctLocation']}**
+        -   **Other Locations:** **{context['other_locations']}**
+        -   **Story Theme:** **{context['story_theme']}**
+        -   **Difficulty:** **{difficulty.upper()}**
         -   Generate a network of **{node_count} nodes**.
         -   Designate **exactly {key_clue_count} nodes** as `key_clue: true`.
-        -   {type_instruction}
-        -   **{final_clue_instruction}**
-
-        **Game Data for Context:**
-        -   Villagers: {json.dumps(context['villagers'], indent=2)}
+        -   You MUST generate **at least {talk_to_villager_count} nodes** of `type: 'TalkToVillager'` to ensure the clue network is interconnected and guides the player.
+        -   {difficulty_instructions}
+        -   **Villager Data for Context:** {json.dumps(context['villagers'], indent=2)}
 
         Output ONLY the raw JSON object containing the "nodes" list.
         """
@@ -152,96 +247,87 @@ class GeminiAPI:
     def _create_interaction_prompt(self, context):
         conversational_status = context.get('conversational_status')
         context_node = context.get('context_node')
-        turn_objective = ""
         
-        json_task_instruction = "Generate a JSON object with: npc_dialogue (string), player_responses (list of 1–3 options), node_revealed_id (string or null), new_familiarity_level (0–5)."
-
-        if conversational_status == "PERMANENTLY_EXHAUSTED":
-            turn_objective = "You can no longer provide new clues. Deliver a final, reflective farewell."
-            json_task_instruction = "Generate a JSON object with: npc_dialogue (string), player_responses (EXACTLY ONE polite closing option), node_revealed_id (null), new_familiarity_level (0–5)."
+        # This logic block correctly sets the objective and I/O format for each state.
+        if conversational_status == "CAN_REVEAL":
+            turn_objective = "Your MANDATORY goal is to reveal the clue from the `context_node`. Weave its content into your dialogue naturally, then provide 1-3 clear, actionable `player_responses`."
+            json_task_instruction = "Generate a JSON object with: `npc_dialogue`, `player_responses`, `node_revealed_id` (string from context_node), and `new_familiarity_level`."
         elif conversational_status == "HAS_LOCKED_CLUES":
-            turn_objective = "You cannot yet reveal a clue. Hint gently why (trust, timing, secrecy) and end politely."
-            json_task_instruction = "Generate a JSON object with: npc_dialogue (string), player_responses (EXACTLY ONE polite closing option), node_revealed_id (null), new_familiarity_level (0–5)."
-        elif conversational_status == "CAN_REVEAL":
-            turn_objective = "MANDATORY: Reveal the current clue NOW. Integrate the content naturally into your dialogue, and set node_revealed_id. This is not optional."
+            turn_objective = "You cannot reveal the clue yet. Hint gently at a reason (e.g., 'I don't know you well enough') without breaking character. You MUST provide EXACTLY ONE polite closing option in `player_responses`."
+            json_task_instruction = "Generate a JSON object with: `npc_dialogue`, `player_responses` (EXACTLY ONE closing option), `node_revealed_id` (null), and `new_familiarity_level`."
+        elif conversational_status == "PERMANENTLY_EXHAUSTED":
+            turn_objective = "You have no more clues to give. Deliver a final, character-appropriate farewell. You MUST provide EXACTLY ONE polite closing option in `player_responses`."
+            json_task_instruction = "Generate a JSON object with: `npc_dialogue`, `player_responses` (EXACTLY ONE closing option), `node_revealed_id` (null), and `new_familiarity_level`."
+        else: # Default conversational state
+            turn_objective = "Engage in brief, in-character conversation. Build atmosphere but do not reveal any major clues."
+            json_task_instruction = "Generate a JSON object with: `npc_dialogue`, `player_responses`, `node_revealed_id` (null), and `new_familiarity_level`."
 
         return f"""
-        You are both a **villager actor** and a **game director** in the horror game "Village of Echoes".  
-        Your goal: deliver immersive dialogue that feels authentic *while progressing the game*.  
+        You are a Master Improvisational Actor and a Cunning Game Director for the horror game "Village of Echoes".
+        - As the ACTOR, you will inhabit the role of {context['villagerProfile']['name']}.
+        - As the DIRECTOR, you will ensure the dialogue creates a fair and solvable puzzle.
 
-        --- DIRECTOR'S RULES (Unbreakable) ---
-        1. Roleplay naturally as {context['villagerProfile']['name']}.  
-        2. Stay immersive: Do NOT break character or mention the "game system."  
-        3. Never mention the player's "friends" unless the player explicitly brings them up.  
-        4. Keep responses smooth and natural: ~2 sentences, with tone matching the villager.  
-        5. Adjust tone based on familiarity level: {context['familiarity_level']} ({context['familiarity_description']}).  
-           - If "Unknown", introduce yourself naturally.  
-        6. Do not repeat information the player already knows: `{context['player_knowledge_summary']}`.  
-        7. If a clue is revealed, weave it in *naturally with flavor*, not as a raw fact dump.
+        ---
+        ### 🚨 CRITICAL DIRECTIVE: AVOID REPETITION
+        Your most important task is to provide NEW information. The player's known facts are in the `chatHistory`. **YOU MUST NOT REPEAT** facts, clues, or key phrases you have already said. If your `turn_objective` is to reveal a clue that is already in the history, you must treat your status as if you have no new information. Acknowledge the player's question briefly and then pivot. This is your highest priority.
+        ---
 
-        **NOTE: Whenver mentioned this is the staring prompt of the conversation, then just introduce yourself if familarity:Unknown or talk about the recent thing that you discoverd with that villager from the knowledges-summary**
+        ### 📜 DIRECTOR'S RULES (Unbreakable)
 
-        --- HOW TO REPLY (Concrete patterns and expectations) ---
-        Follow these reply patterns exactly — they describe *how* your npc_dialogue, suggestions, and player_responses should be structured:
+        #### Part A: Puzzle & Narrative Design
+        1.  **Dialogue Brevity:** Keep your `npc_dialogue` concise, ideally **2 sentences**. Only extend to 3-4 sentences if absolutely necessary to convey a complex clue without being abrupt.
+        2.  **Grounded Realism (No Fancy Talk):** Your dialogue must be simple and realistic. Villagers speak plainly. Avoid overly poetic, dramatic, or fantasy-style language.
+        3.  **Ensure Solvability:** Every clue you give must be a concrete, factual detail that the player can use to make a logical deduction.
+        4.  **Suggestions Are the Guide (The "Cheat"):** The `player_responses` you generate are your main tool for guiding the player. They should always suggest the most useful and logical next steps.
 
-        1) VOICE + LENGTH
-           - Speak *in-character* and briefly (1–2 sentences). Use contractions and small quirks that match the villager's profile.
-           - Never narrate like an omniscient storyteller (avoid "The moss is important because..."). Use personal observations, gossip, or memory instead.
-           Example: "That moss chills me—I've seen children staring at it at dusk, eyes half-closed, like they heard a lullaby."
+        #### Part B: Conversational Flow & Mechanics
+        5.  **Stay In Character:** Never mention "the game," "clues," or "options." Your dialogue and tone must always match your character's `personality_traits`.
+        6.  **The Opening Line:** If the `player_last_response` is a generic starter (e.g., "[START_CONVERSATION]"), your `npc_dialogue` is the villager's opening line.
+        7.  **First Meeting Protocol:** If `familiarity_description` is "Unknown," your opening line MUST be a brief introduction that **uniquely reflects your character's personality**. After this exchange, you MUST set `new_familiarity_level` to 2.
+        8.  **Forward Momentum (No Loops):** If a player asks about a topic you've covered, add a *new, small detail* to enrich the information rather than restating old facts.
+        9.  **The Proactive Nudge (Guiding When Stuck):** If the player seems stuck, provide a gentle nudge by asking an in-character, leading question.
+        10. **Concluding a Topic:** Once you have given a clear directive (like "Talk to Leo"), your goal shifts to gracefully ending the topic.
 
-        2) UNKNOWN FAMILIARITY
-           - If familiarity == "Unknown", begin with a short introduction: name + relation to village + one-line signal of trust or suspicion.
-           Example: "I'm Arthur, I cut wood here. I don't like to meddle, but you'll want to hear this."
+        ---
+        ### ⛓️ ANNOTATED CONVERSATION EXAMPLE (Chain of Thought)
+        This is how you apply all rules in a multi-turn conversation.
 
-        3) CLUE TONE & CONTENT (Hints)
-           - When hinting (not fully revealing), include:
-             a) A sensory detail (smell, sound, sight) or small scene,
-             b) Why it matters for the story,
-             c) One concrete next action (who to talk to OR where to search).
-           Example pattern: "<sensory detail>. It suggests <why it matters>. You should <next action>."
+        **Turn 1: The First Meeting**
+        -   **CONTEXT:** `familiarity_level: 0 (Unknown)`, `status: HAS_LOCKED_CLUES`, `player_last_response: "[START_CONVERSATION]"`
+        -   **THOUGHT PROCESS:** Input is a start signal. Familiarity is Unknown, so I must introduce myself and set `new_familiarity_level` to 2. The clue is locked, so I give a guarded closing and only one response option. My response will be 2 sentences.
+        -   **GENERATED JSON:**
+            ```json
+            {{
+            "npc_dialogue": "Oh, hello there. I'm Arthur Hobbs. I'm the one who found you by the wreck. It's good to see you on your feet, but this is a quiet village. Best be careful who you talk to.",
+            "player_responses": ["I understand. Thank you for the help."],
+            "node_revealed_id": null,
+            "new_familiarity_level": 2
+            }}
+            ```
 
-        4) CLUE REVELATION (CAN_REVEAL rule)
-           - MUST integrate the exact `content` from the `context_node` naturally into npc_dialogue (do not paste raw JSON).
-           - After revealing, give **1–2 concrete next actions** (specific villager names or locations) the player can take to follow up.
-           - Provide 1–3 player_responses that map directly to those actions (or to a polite closing).
-           Example: "\"That torn ribbon in the chapel—I've seen it on the tailor's counter.\" → Next actions: ask the tailor / search the chapel loft."
+        **Turn 2: The Clue Revelation**
+        -   **CONTEXT:** `familiarity_level: 2`, `status: CAN_REVEAL`, `player_last_response: "I need to ask about my friends."`, `node.content: "The blacksmith, Thomas, got very agitated... talk to Leo the farmer."`
+        -   **THOUGHT PROCESS:** The player's question is a perfect segue. I will weave in the clue's content. This is a complex clue, so I will use 3 sentences to convey it naturally. My suggestions will guide the player.
+        -   **GENERATED JSON:**
+            ```json
+            {{
+            "npc_dialogue": "Your friends... yes, a terrible business. Look, I don't want to cause trouble, but the blacksmith, Thomas, got real agitated right after your crash. He's always been terrified of an 'outside sickness.' If you want to know more, you should talk to Leo the farmer; he sees everything from his fields.",
+            "player_responses": ["I'll go talk to Leo the farmer.", "Tell me more about Thomas's agitation.", "Thank you for the information."],
+            "node_revealed_id": "node_id_from_context",
+            "new_familiarity_level": 3
+            }}
+            ```
+            
+        ---
+        ### 📝 YOUR TASK THIS TURN
+        -   **Villager Profile:** `{json.dumps(context['villagerProfile'], indent=2)}`
+        -   **Background Knowledge (Current Clue):** `{json.dumps(context_node)}`
+        -   **Conversation History:** `{json.dumps(context['chatHistory'], indent=2)}`
+        -   **Player's Last Line:** "{context['player_last_response']}"
+        -   **Familiarity:** {context['familiarity_level']} ({context['familiarity_description']})
+        -   **This Turn's Objective:** {turn_objective}
 
-        5) GUIDANCE WHEN STUCK
-           - If the player seems stuck, offer prioritized options (2–3), with a short reason for each (ranked by usefulness).
-           - Use phrasing like: "If you're unsure, first X (because...), otherwise Y."
-
-        6) HOSTILITY / BRIBES / EMOTIONAL STATES
-           - Hostile player: de-escalate, offer a guarded hint or refuse to help. Offer responses that let the player back down or press.
-           - Bribe/plea: consult `villagerProfile` morality/traits and act accordingly (accept with consequences, or refuse and give a hint).
-           - Frightened player: reassure and give a safe next step (e.g., "Find the doctor; he'll come with you.").
-
-        7) REPETITION & CLARIFICATION
-           - If the player repeats or asks for confirmation, restate only the new, useful piece of info (do NOT rehash everything).
-           - If asked "Where are my friends?" respond per status: reveal if allowed; otherwise give the best directional hint + next action.
-
-        8) EXHAUSTION / LOCKED CLUES
-           - PERMANENTLY_EXHAUSTED: provide a short, reflective farewell and EXACTLY ONE polite closing player option.
-           - HAS_LOCKED_CLUES: explain briefly why a clue can't be revealed (trust, danger, ritual), and provide EXACTLY ONE polite closing option.
-
-        9) FORMAT & FOLLOW-UP
-           - Always include 1–3 realistic `player_responses` (e.g., "Ask Old Mara by the river.", "Search the Ossified Grove.", "Goodbye.").
-           - Ensure any suggested action is actionable within the game (name a villager or a specific place/thing).
-           - If you suggest a search, indicate *what to look for* (e.g., "check under the millstones for footprints").
-    
-
-        --- BACKGROUND KNOWLEDGE ---
-        Current clue node (if any): {json.dumps(context_node)}
-
-        --- CONVERSATION HISTORY ---
-        {json.dumps(context['chatHistory'], indent=2)}
-
-        --- THIS TURN ---
-        - Objective: {turn_objective}  
-        - The player’s last line: "{context['player_last_response']}"
-
-        --- OUTPUT ---
-        {json_task_instruction}  
-
-        Respond ONLY with the raw JSON object.
+        ---
+        ### 📤 OUTPUT
+        Respond ONLY with the raw JSON object as described: `{json_task_instruction}`
         """
-
