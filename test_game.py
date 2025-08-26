@@ -79,9 +79,9 @@ def main():
         print("  3. Medium")
         print("  4. Hard")
         difficulty_choice = input("Your choice (1-4): ").strip()
-        
-    difficulty_map = {'1': 'very_easy', '2': 'easy', '3': 'medium', '4': 'hard'}
-    
+
+    difficulty_map = {'1': 'Very Easy', '2': 'Easy', '3': 'Medium', '4': 'Hard'}
+
     game_data = start_new_game(difficulty_map[difficulty_choice])
     if not game_data:
         return
